@@ -48,6 +48,7 @@ namespace KekModInstaller
             "OBLASTWAR/civ5-mod-installer",
             "OBLASTWAR/kek-mod",
             "OBLASTWAR/pangea-stratbal",
+            "Viktor819231/Mapbundle", // KEK Maps
             "OBLASTWAR/enhanced-user-interface",
             "OBLASTWAR/enhanced-user-interface-xits",
             "OBLASTWAR/civ5-lobby-patch",

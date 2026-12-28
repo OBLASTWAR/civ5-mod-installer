@@ -26,7 +26,7 @@
 #   curl -fsSL https://mirror.ww3.cx/v1/OBLASTWAR/civ5-mod-installer/latest/civ5-mod | python3 - install-self
 #
 # Mirrors the Windows *.cs feature for feature: four mutually exclusive mods,
-# each with its bonus map (Fish Map Script / Better Pangaea / Lekmap / Weevee Map), the two
+# each with its bonus maps (Fish Map Script + KEK Maps / Better Pangaea / Lekmap / Weevee Map), the
 # two EUI variants, the lobby patch, VERIFY MODS, CLEAR GFX CACHE, REDOWNLOAD CIV, the beta
 # setting and self-update. Where Windows and Linux differ:
 #
@@ -291,6 +291,7 @@ def download_to(url, dest, progress=None, opener=None, timeout=120):
 MIRROR_BASES = ["https://mirror.ww3.cx/v1/"]
 MIRROR_REPOS = {r.lower() for r in (
     "OBLASTWAR/civ5-mod-installer", "OBLASTWAR/kek-mod", "OBLASTWAR/pangea-stratbal",
+    "Viktor819231/Mapbundle",  # KEK Maps
     "OBLASTWAR/enhanced-user-interface", "OBLASTWAR/enhanced-user-interface-xits",
     "OBLASTWAR/civ5-lobby-patch", "catscatsforever/Civ5-Patch")}
 # api.github.com paths (no trailing slash) of the mirrored folder listings.
@@ -1030,10 +1031,16 @@ def drive_download(file_id, dest_dir, log, progress):
 # Each is best-effort and "install once, never auto-update", exactly like the
 # Windows extras: a failure is logged and never fails the mod install.
 
-class FishMapExtra:
-    id = "fishmapscript"
-    name = "Fish Map Script"
-    folder = "Fish Map Script"
+class ReleaseMapExtra:
+    """One folder in Assets/Maps from the newest GitHub release of its own repo
+    (MapScriptExtra.cs). version_re finds the version in a file name."""
+
+    def __init__(self, id, folder, owner, repo, version_re):
+        self.id = id
+        self.name = self.folder = folder
+        self.owner = owner
+        self.repo = repo
+        self.version_re = version_re
 
     def _dir(self, game):
         return ci_resolve(os.path.join(game.maps, self.folder))
@@ -1042,15 +1049,13 @@ class FishMapExtra:
         d = self._dir(game)
         if not os.path.isdir(d):
             return None
-        for f in sorted(os.listdir(d)):
-            m = re.search(r"(\d+(?:\.\d+)*)\.modinfo$", f, re.I)
-            if m:
-                return "v" + m.group(1)
-        return ""
+        # The oldest one if they differ: a folder with leftovers of an older
+        # version then shows as out of date and gets replaced.
+        found = [m.group(1) for m in (re.search(self.version_re, f, re.I) for f in os.listdir(d)) if m]
+        return "v" + min(found, key=lambda v: [int(n) for n in v.split(".")]) if found else ""
 
-    @staticmethod
-    def _newest():
-        return GitHubSource("OBLASTWAR", "pangea-stratbal", True)._fetch()[0]
+    def _newest(self):
+        return GitHubSource(self.owner, self.repo, True)._fetch()[0]
 
     def latest(self):
         return self._newest()["tag_name"]
@@ -1068,7 +1073,7 @@ class FishMapExtra:
                 return
             log("Installing %s %s..." % (self.name, rel["tag_name"]))
             with tempfile.TemporaryDirectory(prefix="kekmod-") as tmp:
-                zp = os.path.join(tmp, "fish.zip")
+                zp = os.path.join(tmp, "map.zip")
                 mirror_download(rel["assets"][0], zp, log)
                 if os.path.isdir(d):
                     remove_tree(d)  # older version
@@ -1086,6 +1091,11 @@ class FishMapExtra:
                 remove_tree(d)
         except Exception as e:
             log("%s: couldn't remove (%s)" % (self.name, e))
+
+
+FISH_MAP = ReleaseMapExtra("fishmapscript", "Fish Map Script", "OBLASTWAR", "pangea-stratbal",
+                           r"(\d+(?:\.\d+)*)\.modinfo$")
+KEK_MAPS = ReleaseMapExtra("kekmaps", "KEK Maps", "Viktor819231", "Mapbundle", r"_v(\d+(?:\.\d+)*)\.lua$")
 
 
 class BetterPangaeaExtra:
@@ -1377,7 +1387,7 @@ class WeeveeMapExtra:
 # ── Mod registry (ModCore.cs ModRegistry) ─────────────────────────────────────
 
 class ModDef:
-    def __init__(self, id, name, aliases, folder_prefix, source, zip_prefix, beta_optin, extra):
+    def __init__(self, id, name, aliases, folder_prefix, source, zip_prefix, beta_optin, extras):
         self.id = id
         self.name = name
         self.aliases = aliases
@@ -1387,7 +1397,7 @@ class ModDef:
         # zip's folder has this fixed unversioned name (Lekmod's "LEKMOD").
         self.zip_prefix = zip_prefix
         self.beta_optin = beta_optin
-        self.extra = extra
+        self.extras = extras  # bonus maps
 
     def folder_for(self, tag):
         return self.folder_prefix + tag
@@ -1398,15 +1408,15 @@ class ModDef:
 
 MODS = [
     ModDef("kekmod", "KEK Mod", ["kek", "kek-mod"], "KEK Mod ",
-           GitHubSource("OBLASTWAR", "kek-mod", True), None, True, FishMapExtra()),
+           GitHubSource("OBLASTWAR", "kek-mod", True), None, True, [FISH_MAP, KEK_MAPS]),
     # catscatsforever is the upstream with releases; ImmoSS is a fork (see ModCore.cs).
     ModDef("tournament", "Tournament Mod", ["tm", "tournament-mod"], "Tournament Mod V",
-           GitHubSource("catscatsforever", "Civ5-Patch", False), None, False, BetterPangaeaExtra()),
+           GitHubSource("catscatsforever", "Civ5-Patch", False), None, False, [BetterPangaeaExtra()]),
     ModDef("lekmod", "Lekmod", ["lek"], "LEKMOD_",
-           LekmodSource(), "LEKMOD", False, LekmapExtra()),
+           LekmodSource(), "LEKMOD", False, [LekmapExtra()]),
     # GitLab source archive; its "snowve-<tag>" folder is used as-is (see ModCore.cs).
     ModDef("snowve", "SnowVe", ["snow"], "snowve-",
-           GitLabSource("megawac1", "snowve", "snowve"), None, False, WeeveeMapExtra()),
+           GitLabSource("megawac1", "snowve", "snowve"), None, False, [WeeveeMapExtra()]),
 ]
 TOURNAMENT = MODS[1]
 
@@ -2200,8 +2210,8 @@ def install_mod(game, mod, tag, want_beta, log, progress):
             log("Removing old version " + os.path.basename(d) + "...")
             remove_tree(d)
     progress(95)
-    if mod.extra:
-        mod.extra.ensure(game, log)
+    for extra in mod.extras:
+        extra.ensure(game, log)
     clear_civ_db_cache(game, log)
     progress(100)
     log("DONE: " + folder + " installed.")
@@ -2217,8 +2227,8 @@ def uninstall_mod(game, mod, log, progress):
         log("Removing " + os.path.basename(d) + "...")
         remove_tree(d)
         progress(10 + 80 * (i + 1) // len(dirs))
-    if mod.extra:
-        mod.extra.remove(game, log)
+    for extra in mod.extras:
+        extra.remove(game, log)
     clear_civ_db_cache(game, log)
     log("DONE: " + mod.name + " uninstalled.")
     progress(100)
@@ -2250,13 +2260,13 @@ class State:
                 latest = latest_release(mod, releases.get(mod.id), show_beta)
                 if latest and mod.folder_for(latest.tag).lower() != self.installed[mod.id][0].lower():
                     self.updates[mod.id] = latest.tag
-            if mod.extra:
-                v = mod.extra.detect(game)
+            for extra in mod.extras:
+                v = extra.detect(game)
                 if v is not None:
-                    self.extras[mod.extra.id] = v
-                    latest = releases.get(extra_key(mod.extra))
+                    self.extras[extra.id] = v
+                    latest = releases.get(extra_key(extra))
                     if v and latest and not same_map_version(v, latest):
-                        self.extra_updates[mod.extra.id] = latest
+                        self.extra_updates[extra.id] = latest
         self.eui = eui_detect(game)
         if self.eui:
             self.eui_tag = eui_installed_tag(game, self.eui_variant())
@@ -2289,7 +2299,8 @@ class State:
         return [m for m in MODS if m.id in self.installed]
 
     def missing_maps(self):
-        return [m for m in self.installed_mods() if m.extra and m.extra.id not in self.extras]
+        """(mod, bonus map) pairs."""
+        return [(m, e) for m in self.installed_mods() for e in m.extras if e.id not in self.extras]
 
 
 def extra_key(extra):
@@ -2303,22 +2314,22 @@ def fetch_extra_latest(game, out):
     if game is None or game.problem():
         return
     for m in MODS:
-        if m.extra:
+        for extra in m.extras:
             try:
-                if m.extra.detect(game) is not None:
-                    v = m.extra.latest()
+                if extra.detect(game) is not None:
+                    v = extra.latest()
                     if v:
-                        out[extra_key(m.extra)] = v
+                        out[extra_key(extra)] = v
             except Exception:
                 pass
 
 
-def check_extra_result(game, mod, latest):
+def check_extra_result(game, extra, latest):
     """After a map-only install/update (whose ensure() swallows errors so a
     map never fails a mod install), raise if it didn't take."""
-    v = mod.extra.detect(game)
+    v = extra.detect(game)
     if v is None or (v and latest and not same_map_version(v, latest)):
-        raise InstallerError("%s wasn't %s -- see the log." % (mod.extra.name, "installed" if v is None else "updated"))
+        raise InstallerError("%s wasn't %s -- see the log." % (extra.name, "installed" if v is None else "updated"))
 
 
 def latest_release(mod, releases, show_beta):
@@ -2343,7 +2354,7 @@ def run_checks(game, state):
     out.append((not xits, "Tournament Mod and EUI XITS are installed together -- not compatible."
                 if xits else "No Tournament Mod / EUI XITS conflict."))
     missing = state.missing_maps()
-    out.append((not missing, "; ".join("%s is missing its %s" % (m.name, m.extra.name) for m in missing) + "."
+    out.append((not missing, "; ".join("%s is missing its %s" % (m.name, e.name) for m, e in missing) + "."
                 if missing else "No missing bonus maps."))
     why = {"failed": "failed to copy some UI files -- close Civ V and reinstall it",
            "warnings": "finished with warnings -- see ui_check_result.txt in its folder",
@@ -2368,7 +2379,7 @@ def run_checks(game, state):
             out.append((False, "%s and %s are both installed -- they can't run together."
                         % (VP_NAME, " and ".join(m.name for m in inst))))
     ups = [m.name for m in MODS if m.id in state.updates] \
-        + [m.extra.name for m in MODS if m.extra and m.extra.id in state.extra_updates] \
+        + [e.name for m in MODS for e in m.extras if e.id in state.extra_updates] \
         + ([VP_NAME] if state.vp_update else []) \
         + ([LOBBY_NAME] if state.lobby_update else []) \
         + ([v.name] if v is not None and state.eui_update is not None else [])
@@ -2409,7 +2420,7 @@ def scan_extra_folders(game):
     if os.path.isdir(game.maps):
         for name in sorted(os.listdir(game.maps)):
             p = os.path.join(game.maps, name)
-            if os.path.isdir(p) and name.lower() != "fish map script" and not LekmapExtra.is_folder_name(name) \
+            if os.path.isdir(p) and name.lower() not in (FISH_MAP.folder.lower(), KEK_MAPS.folder.lower()) and not LekmapExtra.is_folder_name(name) \
                     and not re.match(r"^Weevee-v.*-Map", name, re.I):
                 found.append(ExtraFolder(p, "Maps"))
     return found
@@ -2909,13 +2920,13 @@ class Cli:
                 line += self.out.y("  UI CHECK " + ("WARNINGS -- see ui_check_result.txt" if uc == "warnings"
                                                      else "NOT FINISHED -- reinstall"))
             self.out.line(line)
-            if mod.extra:
-                ev = state.extras.get(mod.extra.id)
+            for extra in mod.extras:
+                ev = state.extras.get(extra.id)
                 self.out.line("      %s %s" % (self.out.g("└─ ●") if ev is not None else self.out.m("└─ ○"),
-                                                   self.out.g(mod.extra.name + ("  " + ev if ev else "")) if ev is not None
-                                                   else self.out.m(mod.extra.name))
-                              + (self.out.g("  » update: " + state.extra_updates[mod.extra.id])
-                                 if mod.extra.id in state.extra_updates else ""))
+                                                   self.out.g(extra.name + ("  " + ev if ev else "")) if ev is not None
+                                                   else self.out.m(extra.name))
+                              + (self.out.g("  » update: " + state.extra_updates[extra.id])
+                                 if extra.id in state.extra_updates else ""))
         if state.vp is None:
             self.out.line("  %s %s" % (self.out.m("○"), self.out.m(VP_NAME)))
         else:
@@ -3086,16 +3097,17 @@ class Cli:
 
     def cmd_map(self):
         mod = mod_by_name(self.args.mod)
-        if not mod.extra:
+        if not mod.extras:
             raise InstallerError("%s has no bonus map." % mod.name)
         game = self.game()
         if not installed_folders(game, mod):
             raise InstallerError("%s isn't installed -- `civ5-mod install %s` brings its %s along."
-                                 % (mod.name, mod.id, mod.extra.name))
+                                 % (mod.name, mod.id, " and ".join(e.name for e in mod.extras)))
         self.require_civ_closed()
-        self.out.section(mod.extra.name.upper())
-        self.run_job(lambda g, log, progress: mod.extra.ensure(g, log), game)
-        check_extra_result(game, mod, None)
+        for extra in mod.extras:
+            self.out.section(extra.name.upper())
+            self.run_job(lambda g, log, progress: extra.ensure(g, log), game)
+            check_extra_result(game, extra, None)
         return 0
 
     def cmd_lobby(self):
@@ -3269,7 +3281,7 @@ def build_parser():
         if name == "install":
             s.add_argument("--version", dest="version", metavar="TAG", help="exact release tag (default: latest)")
             s.add_argument("--beta", action="store_true", help="consider beta releases for 'latest'")
-    s = sub.add_parser("map", help="install or update a mod's bonus map only")
+    s = sub.add_parser("map", help="install or update a mod's bonus maps only")
     s.add_argument("mod", help="kekmod, tournament, lekmod or snowve")
     s = sub.add_parser("versions", help="list a mod's (or eui/xits's) releases")
     s.add_argument("mod")
@@ -3664,8 +3676,8 @@ class Tui:
         scr.erase()
         h, w = scr.getmaxyx()
         self.buttons = []
-        if h < 28 or w < 72:
-            self.put(h // 2, max(0, (w - 34) // 2), "TERMINAL TOO SMALL -- NEED 72x28", self.attr["mag"])
+        if h < 29 or w < 72:
+            self.put(h // 2, max(0, (w - 34) // 2), "TERMINAL TOO SMALL -- NEED 72x29", self.attr["mag"])
             self.put(h // 2 + 1, max(0, (w - 20) // 2), "(now %dx%d, Q quits)" % (w, h), self.attr["dim"])
             if refresh:
                 scr.refresh()
@@ -3765,7 +3777,7 @@ class Tui:
                 Btn("mod:%s:version" % mod.id, "VERSION", lambda: self.on_version(mod), ok, col)]
 
     def _draw_mods(self, y, x0, W):
-        rows = sum(2 if m.extra else 1 for m in MODS) + 1  # + Vox Populi
+        rows = sum(1 + len(m.extras) for m in MODS) + 1  # + Vox Populi
         self.box(y, x0, rows + 2, W, "GAME MODS", "mag")
         bw = 13
         bx = x0 + W - 2 - (3 * bw + 2)
@@ -3791,27 +3803,28 @@ class Tui:
                 self.put(ry, nx, "%s %s available" % (self.ch("arrow"), st.updates[mod.id]), self.attr["red"], maxw=bx - nx - 1)
             for b, cx in zip(self._mod_buttons(mod), self._col_x):
                 self.button(b, ry, cx, bw, self.buttons)
-            if mod.extra:
-                ev = st.extras.get(mod.extra.id)
+            for extra in mod.extras:
+                ry += 1
+                ev = st.extras.get(extra.id)
                 ea = self.attr["grn"] if ev is not None else self.attr["mag"]
-                self.put(ry + 1, x0 + 4, self.ch("branch"), ea)
-                self.put(ry + 1, x0 + 7, self.ch("dot") if ev is not None else self.ch("hol"), ea)
-                label = mod.extra.name + ("  " + ev if ev else "")
-                upd = st.extra_updates.get(mod.extra.id)
+                self.put(ry, x0 + 4, self.ch("branch"), ea)
+                self.put(ry, x0 + 7, self.ch("dot") if ev is not None else self.ch("hol"), ea)
+                label = extra.name + ("  " + ev if ev else "")
+                upd = st.extra_updates.get(extra.id)
                 has_btn = installed and (ev is None or upd)
                 # The map's own button sits in the rightmost column so the
                 # name + versions fit at 72 columns; text runs up to it.
                 right = self._col_x[2] if has_btn else x0 + W - 2
-                self.put(ry + 1, x0 + 9, label, ea, maxw=right - x0 - 10)
+                self.put(ry, x0 + 9, label, ea, maxw=right - x0 - 10)
                 room = right - (x0 + 12 + len(label))
                 if installed and ev is None:
-                    self.put(ry + 1, x0 + 11 + len(label), "missing", ea, maxw=room)
+                    self.put(ry, x0 + 11 + len(label), "missing", ea, maxw=room)
                 elif upd:
-                    self.put(ry + 1, x0 + 11 + len(label), "%s %s" % (self.ch("arrow"), upd), self.attr["red"], maxw=room)
+                    self.put(ry, x0 + 11 + len(label), "%s %s" % (self.ch("arrow"), upd), self.attr["red"], maxw=room)
                 if has_btn:
-                    self.button(Btn("map:%s" % mod.id, "UPDATE" if upd else "INSTALL", lambda m=mod: self.on_map(m),
-                                    not self.busy, "red" if upd else "grn"), ry + 1, self._col_x[2], bw, self.buttons)
-            ry += 2 if mod.extra else 1
+                    self.button(Btn("map:%s" % extra.id, "UPDATE" if upd else "INSTALL", lambda e=extra: self.on_map(e),
+                                    not self.busy, "red" if upd else "grn"), ry, self._col_x[2], bw, self.buttons)
+            ry += 1
         # Vox Populi: not a MODS entry (three unversioned folders), but it
         # sits in this group like one.
         installed = st.vp is not None
@@ -4252,7 +4265,7 @@ class Tui:
                         + " are both installed. They can't run together -- uninstall one.", color="mag")
         missing = st.missing_maps()
         if missing:
-            self.msgbox("MISSING BONUS MAP", "\n".join("%s is missing its %s." % (m.name, m.extra.name) for m in missing)
+            self.msgbox("MISSING BONUS MAP", "\n".join("%s is missing its %s." % (m.name, e.name) for m, e in missing)
                         + "\n\nUse the INSTALL button on its map row to add it.", color="mag")
         if st.eui == "eui_xits" and TOURNAMENT.id in st.installed:
             self.msgbox("NOT COMPATIBLE", "Tournament Mod and EUI XITS are not compatible.", color="mag")
@@ -4289,18 +4302,18 @@ class Tui:
             return "[INSTALLED] " + install_mod(game, mod, tag, beta, log, progress)
         self.start_job("INSTALLING %s..." % mod.name.upper(), job)
 
-    def on_map(self, mod):
+    def on_map(self, extra):
         """The bonus-map row's own button: just the map, not the mod."""
         if self.busy or not self.need_game() or not self.civ_running_dialog():
             return
-        game, latest = self.game, self.releases.get(extra_key(mod.extra))
+        game, latest = self.game, self.releases.get(extra_key(extra))
 
         def job(log, progress):
-            log("=== %s ===" % mod.extra.name.upper())
-            mod.extra.ensure(game, log)  # best-effort: logs failures, never raises
-            check_extra_result(game, mod, latest)
+            log("=== %s ===" % extra.name.upper())
+            extra.ensure(game, log)  # best-effort: logs failures, never raises
+            check_extra_result(game, extra, latest)
             return "DONE."
-        self.start_job("UPDATING %s..." % mod.extra.name.upper(), job)
+        self.start_job("UPDATING %s..." % extra.name.upper(), job)
 
     def on_uninstall(self, mod):
         if self.busy or not self.need_game() or not self.civ_running_dialog():

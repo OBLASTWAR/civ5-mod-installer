@@ -127,9 +127,9 @@ namespace KekModInstaller
 
             // Maps: Tournament Mod's Better Pangaea bonus is a loose .lua
             // file, not a folder (see TournamentMapExtra), so the recognized
-            // folders here are kek-mod's Fish Map Script, Lekmod's Lekmap and
-            // SnowVe's Weevee Map ("Weevee-v<version>-Map-main").
-            return string.Equals(name, MapScriptExtra.FolderName, StringComparison.OrdinalIgnoreCase)
+            // folders here are kek-mod's Fish Map Script and KEK Maps, Lekmod's
+            // Lekmap and SnowVe's Weevee Map ("Weevee-v<version>-Map-main").
+            return MapScriptExtra.All.Any(m => string.Equals(name, m.FolderName, StringComparison.OrdinalIgnoreCase))
                 || LekmapExtra.IsLekmapFolderName(name)
                 || Regex.IsMatch(name, "^" + Regex.Escape(WeeveeMapExtra.FolderGlob).Replace(@"\*", ".*") + "$", RegexOptions.IgnoreCase);
         }

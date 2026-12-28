@@ -103,25 +103,28 @@ namespace KekModInstaller
 
         public BetaPolicy Beta;
 
-        // Optional bonus component installed/removed alongside this mod but
-        // not really "part of" it -- e.g. kek-mod's Fish Map Script,
-        // Tournament Mod's Better Pangaea map. All five null for mods with
-        // nothing extra. ExtraDisplayName/ExtraModId are static UI metadata
-        // (shown as a sub-row under this mod's box even before anything's
-        // installed); ExtraModId must match whatever DetectExtraInstalled's
-        // returned DetectedModInstall.ModId uses, so the UI can look up
-        // install state from DetectAllInstalled's results without calling
-        // the detector a second time itself.
-        public string ExtraDisplayName;
-        public string ExtraModId;
-        public Action<string, Action<string>> EnsureExtraInstalled; // (dlcRoot, log)
-        public Action<string, Action<string>> RemoveExtra;          // (dlcRoot, log)
-        public Func<string, DetectedModInstall> DetectExtraInstalled; // (dlcRoot) -> entry or null
-        // Network: the extra's newest upstream version, in the same form as
-        // DetectExtraInstalled's VersionLabel (compare with MapVersion.Same).
-        // Fetched once at startup, only for extras that are installed, to
-        // flag an out-of-date one; EnsureExtraInstalled is what updates it.
-        public Func<string> FetchLatestExtraVersion;
+        // Optional bonus maps installed/removed alongside this mod but not
+        // really "part of" it -- e.g. kek-mod's Fish Map Script and KEK Maps,
+        // Tournament Mod's Better Pangaea. Each gets its own sub-row under
+        // the mod's box, even before anything's installed.
+        public BonusMap[] BonusMaps = new BonusMap[0];
+    }
+
+    internal class BonusMap
+    {
+        public string DisplayName;
+        // Must match the ModId of what DetectInstalled returns, so the UI can
+        // look up install state from DetectAllInstalled's results without
+        // calling the detector a second time itself.
+        public string Id;
+        public Action<string, Action<string>> EnsureInstalled; // (dlcRoot, log)
+        public Action<string, Action<string>> Remove;          // (dlcRoot, log)
+        public Func<string, DetectedModInstall> DetectInstalled; // (dlcRoot) -> entry or null
+        // Network: the map's newest upstream version, in the same form as
+        // DetectInstalled's VersionLabel (compare with MapVersion.Same).
+        // Fetched once at startup, only for maps that are installed, to flag
+        // an out-of-date one; EnsureInstalled is what updates it.
+        public Func<string> FetchLatestVersion;
     }
 
     // Bonus-map version labels come from file/folder names and tags with
@@ -152,12 +155,7 @@ namespace KekModInstaller
             PostExtractStep = null,
             RunsUiCheck = true,
             Beta = BetaPolicy.OptIn,
-            ExtraDisplayName = "Fish Map Script",
-            ExtraModId = "fishmapscript",
-            EnsureExtraInstalled = MapScriptExtra.EnsureInstalled,
-            RemoveExtra = MapScriptExtra.Remove,
-            DetectExtraInstalled = MapScriptExtra.DetectInstalled,
-            FetchLatestExtraVersion = MapScriptExtra.FetchLatestVersion,
+            BonusMaps = new[] { MapScriptExtra.Fish.ToBonusMap(), MapScriptExtra.KekMaps.ToBonusMap() },
         };
 
         // Immo's Patch / "Tournament Mod". catscatsforever/Civ5-Patch is the
@@ -186,12 +184,18 @@ namespace KekModInstaller
             PostExtractStep = null,
             RunsUiCheck = true,
             Beta = BetaPolicy.None,
-            ExtraDisplayName = "Better Pangaea",
-            ExtraModId = "betterpangaea",
-            EnsureExtraInstalled = TournamentMapExtra.EnsureInstalled,
-            RemoveExtra = TournamentMapExtra.Remove,
-            DetectExtraInstalled = TournamentMapExtra.DetectInstalled,
-            FetchLatestExtraVersion = TournamentMapExtra.FetchLatestVersion,
+            BonusMaps = new[]
+            {
+                new BonusMap
+                {
+                    DisplayName = "Better Pangaea",
+                    Id = "betterpangaea",
+                    EnsureInstalled = TournamentMapExtra.EnsureInstalled,
+                    Remove = TournamentMapExtra.Remove,
+                    DetectInstalled = TournamentMapExtra.DetectInstalled,
+                    FetchLatestVersion = TournamentMapExtra.FetchLatestVersion,
+                },
+            },
         };
 
         // Lekmod. No published GitHub Releases at all -- distributed as a
@@ -220,12 +224,18 @@ namespace KekModInstaller
             PostExtractStep = null,
             RunsUiCheck = true,
             Beta = BetaPolicy.None,
-            ExtraDisplayName = "Lekmap",
-            ExtraModId = "lekmap",
-            EnsureExtraInstalled = LekmapExtra.EnsureInstalled,
-            RemoveExtra = LekmapExtra.Remove,
-            DetectExtraInstalled = LekmapExtra.DetectInstalled,
-            FetchLatestExtraVersion = LekmapExtra.FetchLatestVersion,
+            BonusMaps = new[]
+            {
+                new BonusMap
+                {
+                    DisplayName = "Lekmap",
+                    Id = "lekmap",
+                    EnsureInstalled = LekmapExtra.EnsureInstalled,
+                    Remove = LekmapExtra.Remove,
+                    DetectInstalled = LekmapExtra.DetectInstalled,
+                    FetchLatestVersion = LekmapExtra.FetchLatestVersion,
+                },
+            },
         };
 
         // SnowVe (megawac1/snowve, "snowve" branch). GitLab Releases with no
@@ -247,12 +257,18 @@ namespace KekModInstaller
             PostExtractStep = null,
             RunsUiCheck = false,
             Beta = BetaPolicy.None,
-            ExtraDisplayName = WeeveeMapExtra.DisplayName,
-            ExtraModId = "weeveemap",
-            EnsureExtraInstalled = WeeveeMapExtra.EnsureInstalled,
-            RemoveExtra = WeeveeMapExtra.Remove,
-            DetectExtraInstalled = WeeveeMapExtra.DetectInstalled,
-            FetchLatestExtraVersion = WeeveeMapExtra.FetchLatestVersion,
+            BonusMaps = new[]
+            {
+                new BonusMap
+                {
+                    DisplayName = WeeveeMapExtra.DisplayName,
+                    Id = "weeveemap",
+                    EnsureInstalled = WeeveeMapExtra.EnsureInstalled,
+                    Remove = WeeveeMapExtra.Remove,
+                    DetectInstalled = WeeveeMapExtra.DetectInstalled,
+                    FetchLatestVersion = WeeveeMapExtra.FetchLatestVersion,
+                },
+            },
         };
 
         public static readonly List<ModDefinition> All = new List<ModDefinition> { KekMod, TournamentMod, Lekmod, SnowVe };
@@ -351,9 +367,9 @@ namespace KekModInstaller
             RemoveOtherVersions(dlcRoot, mod.InstalledFolderGlob, folderName, log);
             progress(97);
 
-            if (mod.EnsureExtraInstalled != null)
+            foreach (BonusMap map in mod.BonusMaps)
             {
-                mod.EnsureExtraInstalled(dlcRoot, log);
+                map.EnsureInstalled(dlcRoot, log);
             }
             progress(100);
 
@@ -597,9 +613,9 @@ namespace KekModInstaller
                 }
             }
 
-            if (mod.RemoveExtra != null)
+            foreach (BonusMap map in mod.BonusMaps)
             {
-                mod.RemoveExtra(dlcRoot, log);
+                map.Remove(dlcRoot, log);
             }
 
             log("DONE: " + mod.DisplayName + " uninstalled.");
@@ -608,7 +624,7 @@ namespace KekModInstaller
 
         // Startup status check across EVERY supported mod at once (not just
         // whichever one is selected in the UI) -- Assets/DLC scan per mod's
-        // glob, plus the Fish Map Script's own folder since it's a visible
+        // glob, plus each bonus map's own folder since it's a visible
         // extra players installed even though it isn't "a mod" in the
         // ModRegistry sense. Never throws -- the caller shows "couldn't
         // check" rather than blocking the form on failure.
@@ -639,9 +655,9 @@ namespace KekModInstaller
                     found.Add(d);
                 }
 
-                if (mod.DetectExtraInstalled != null)
+                foreach (BonusMap map in mod.BonusMaps)
                 {
-                    DetectedModInstall extra = mod.DetectExtraInstalled(dlcRoot);
+                    DetectedModInstall extra = map.DetectInstalled(dlcRoot);
                     if (extra != null)
                     {
                         found.Add(extra);
